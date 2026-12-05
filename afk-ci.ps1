@@ -79,7 +79,13 @@ function Get-IdleSeconds {
     Add-Type -Namespace AfkCi -Name Input -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
 [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
-public static uint Seconds() { var i = new LASTINPUTINFO(); i.cbSize = (uint)Marshal.SizeOf(i); GetLastInputInfo(ref i); return ((uint)Environment.TickCount - i.dwTime) / 1000; }
+[DllImport("kernel32.dll")] static extern uint GetTickCount();
+public static uint Seconds() {
+  var i = new LASTINPUTINFO(); i.cbSize = (uint)Marshal.SizeOf(i); GetLastInputInfo(ref i);
+  // the same clock GetLastInputInfo uses; an input stamped a moment after the read would wrap round to ~49 days, so it counts as now
+  uint ms = GetTickCount() - i.dwTime;
+  return ms > 0x7FFFFFFF ? 0 : ms / 1000;
+}
 '@
   }
   [AfkCi.Input]::Seconds()

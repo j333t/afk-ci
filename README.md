@@ -18,7 +18,7 @@ afk-ci (you/your-repo): ON, low speed, mode auto (you are at the keyboard).
 
 You need: Windows 10 or 11, the [GitHub CLI](https://cli.github.com) signed in (`gh auth login`), and admin rights on the repo.
 
-1. **Put this folder somewhere without spaces in its path**, for example `C:\afk-ci`. Download the zip from this page, or `git clone https://github.com/j333t/afk-ci C:\afk-ci`.
+1. **Put this folder somewhere without spaces in its path**, for example `C:\afk-ci`. Download the zip from the latest release (*Releases*, on the right of this page), or `git clone https://github.com/j333t/afk-ci C:\afk-ci`.
 2. **In that folder, run:**
    ```
    afk-ci setup your-name/your-repo
