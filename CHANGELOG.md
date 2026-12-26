@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · 2026-12-26
+
+- Starting never takes your screen: the runner now runs in a hidden console, and logon starts it from a windowless shortcut instead of a `.cmd`. Why: both opened a visible console first, and Windows Terminal, when set to open new consoles in an existing window, put that in front as a tab.
+- `resume` swaps an older logon `.cmd` for the shortcut by itself. Why: people who update shouldn't have to run setup again.
+- `check-windows.ps1`: starts afk-ci both ways with a stand-in runner, and fails if a console window or a Terminal tab shows up.
+
 ## 0.1.0 · 2026-12-05 · first release
 
 - `afk-ci` with status, auto, low, full, pause, stop, resume, setup, remove and help.

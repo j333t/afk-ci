@@ -32,7 +32,8 @@ $work = Join-Path $runner '_work'           # where jobs check out and build
 $configFile = Join-Path $home_ 'afk-ci.json'
 $modeFile = Join-Path $home_ 'mode.txt'
 $logFile = Join-Path $home_ 'runner.log'
-$startupFile = Join-Path ([Environment]::GetFolderPath('Startup')) ("afk-ci-" + (Split-Path $home_ -Leaf) + '.cmd')
+$startupFile = Join-Path ([Environment]::GetFolderPath('Startup')) ("afk-ci-" + (Split-Path $home_ -Leaf) + '.lnk')
+$oldStartupFile = [IO.Path]::ChangeExtension($startupFile, '.cmd')   # 0.1.0's, which opened a window at logon
 $shell = if (Get-Command pwsh -ErrorAction SilentlyContinue) { 'pwsh' } else { 'powershell' }
 
 function Get-Config { if (Test-Path $configFile) { Get-Content $configFile -Raw | ConvertFrom-Json } else { $null } }
@@ -104,14 +105,25 @@ function Start-Watcher {
 }
 
 # ── on and off ─────────────────────────────────────────────────────────────
+function New-StartLink([string]$link, [string]$script, [string]$shell) {
+  # a shortcut to a console with no window: a .cmd here, or pwsh's own -WindowStyle Hidden, shows one first
+  $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+  $s.TargetPath = "$env:SystemRoot\System32\conhost.exe"
+  $s.Arguments = "--headless $shell -NoProfile -ExecutionPolicy Bypass -File `"$script`" start"
+  $s.Description = 'afk-ci: starts the runner at logon. Undo: afk-ci remove, or delete this file.'
+  $s.Save()
+}
 function Start-Runner {
   if (-not (Test-Path (Join-Path $runner 'run.cmd'))) { "Not set up yet. Run: afk-ci setup <owner/repo>"; return }
   Set-Mode 'auto'
+  if (Test-Path $oldStartupFile) { New-StartLink $startupFile $PSCommandPath $shell; Remove-Item -Force $oldStartupFile }
   if (-not (Get-Listener)) {
-    # started through WMI so it outlives the window that typed the command
+    # started through WMI so it outlives the window that typed the command; hidden, and so is all a job starts in its console
+    $hidden = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-      CommandLine      = "cmd.exe /c start `"afk-ci`" /min cmd /c `"`"$runner\run.cmd`" > `"$logFile`" 2>&1`""
+      CommandLine      = "cmd.exe /c `"`"$runner\run.cmd`" > `"$logFile`" 2>&1`""
       CurrentDirectory = $runner
+      ProcessStartupInformation = $hidden
     }
     if ($r.ReturnValue -ne 0) { "Could not start the runner (Windows said $($r.ReturnValue))."; return }
     for ($i = 0; $i -lt 15 -and -not (Get-Listener); $i++) { Start-Sleep -Seconds 1 }
@@ -220,7 +232,7 @@ function Invoke-Setup {
     "Added $home_ to your PATH: open a new window to type afk-ci from anywhere."
   }
   if (-not $NoStartup) {
-    "@echo off`r`nrem afk-ci: starts the runner at logon. Undo: afk-ci remove, or delete this file.`r`n$shell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`" start`r`n" | Set-Content -Path $startupFile -NoNewline
+    New-StartLink $startupFile $PSCommandPath $shell
     "Starts at logon: $startupFile"
   }
   Start-Runner
@@ -236,7 +248,7 @@ function Invoke-Remove {
     Push-Location $runner
     try { & .\config.cmd remove --token $token | Out-Host } finally { Pop-Location }
   }
-  Remove-Item -Force $startupFile, $configFile, $modeFile, $logFile -ErrorAction SilentlyContinue
+  Remove-Item -Force $startupFile, $oldStartupFile, $configFile, $modeFile, $logFile -ErrorAction SilentlyContinue
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($userPath) { [Environment]::SetEnvironmentVariable('Path', (($userPath -split ';' | Where-Object { $_ -and $_ -ne $home_ }) -join ';'), 'User') }
   Remove-Item -Recurse -Force $runner -ErrorAction SilentlyContinue
