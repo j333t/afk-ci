@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 · 2027-01-02
+
+- A cancelled job no longer takes your screen: `keep-console.cs`, a small helper loaded into GitHub's runner, gives it back a hidden console right after a cancel. Why: the runner lets go of its console to cancel a step and never takes one back, so each later step opened a window or a Terminal tab ([actions/runner#4822](https://github.com/actions/runner/issues/4822)). It can go once GitHub fixes that.
+- `check-windows.ps1` also cancels a step. `-Control` does the same without the helper, to prove the check would see a window. Why: the 0.1.1 check only covered starting.
+
 ## 0.1.1 · 2026-12-26
 
 - Starting never takes your screen: the runner now runs in a hidden console, and logon starts it from a windowless shortcut instead of a `.cmd`. Why: both opened a visible console first, and Windows Terminal, when set to open new consoles in an existing window, put that in front as a tab.

@@ -1,3 +1,4 @@
 # Windows scripts keep Windows line endings, also in the zip GitHub makes
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+*.cs text eol=crlf

@@ -34,6 +34,8 @@ $modeFile = Join-Path $home_ 'mode.txt'
 $logFile = Join-Path $home_ 'runner.log'
 $startupFile = Join-Path ([Environment]::GetFolderPath('Startup')) ("afk-ci-" + (Split-Path $home_ -Leaf) + '.lnk')
 $oldStartupFile = [IO.Path]::ChangeExtension($startupFile, '.cmd')   # 0.1.0's, which opened a window at logon
+$keepSource = Join-Path $home_ 'keep-console.cs'   # keeps a cancelled job off the screen; why is in the file
+$keepDll = Join-Path $home_ 'keep-console.dll'
 $shell = if (Get-Command pwsh -ErrorAction SilentlyContinue) { 'pwsh' } else { 'powershell' }
 
 function Get-Config { if (Test-Path $configFile) { Get-Content $configFile -Raw | ConvertFrom-Json } else { $null } }
@@ -113,15 +115,22 @@ function New-StartLink([string]$link, [string]$script, [string]$shell) {
   $s.Description = 'afk-ci: starts the runner at logon. Undo: afk-ci remove, or delete this file.'
   $s.Save()
 }
+function Build-Keeper {
+  # with the C# compiler every Windows has; without the helper the runner still works
+  Remove-Item -Force $keepDll -ErrorAction SilentlyContinue
+  try { & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library "/out:$keepDll" $keepSource 2>&1 | Out-Null } catch {}
+  Test-Path $keepDll
+}
 function Start-Runner {
   if (-not (Test-Path (Join-Path $runner 'run.cmd'))) { "Not set up yet. Run: afk-ci setup <owner/repo>"; return }
   Set-Mode 'auto'
   if (Test-Path $oldStartupFile) { New-StartLink $startupFile $PSCommandPath $shell; Remove-Item -Force $oldStartupFile }
   if (-not (Get-Listener)) {
+    $hook = if (Build-Keeper) { "set `"DOTNET_STARTUP_HOOKS=$keepDll`"&& " } else { 'Could not build keep-console.dll: a cancelled job may open windows.' | Out-Host; '' }
     # started through WMI so it outlives the window that typed the command; hidden, and so is all a job starts in its console
     $hidden = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
     $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-      CommandLine      = "cmd.exe /c `"`"$runner\run.cmd`" > `"$logFile`" 2>&1`""
+      CommandLine      = "cmd.exe /c `"$hook`"$runner\run.cmd`" > `"$logFile`" 2>&1`""
       CurrentDirectory = $runner
       ProcessStartupInformation = $hidden
     }
@@ -248,7 +257,7 @@ function Invoke-Remove {
     Push-Location $runner
     try { & .\config.cmd remove --token $token | Out-Host } finally { Pop-Location }
   }
-  Remove-Item -Force $startupFile, $oldStartupFile, $configFile, $modeFile, $logFile -ErrorAction SilentlyContinue
+  Remove-Item -Force $startupFile, $oldStartupFile, $configFile, $modeFile, $logFile, $keepDll -ErrorAction SilentlyContinue
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   if ($userPath) { [Environment]::SetEnvironmentVariable('Path', (($userPath -split ';' | Where-Object { $_ -and $_ -ne $home_ }) -join ';'), 'User') }
   Remove-Item -Recurse -Force $runner -ErrorAction SilentlyContinue

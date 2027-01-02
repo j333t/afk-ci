@@ -54,6 +54,7 @@ While it's off, GitHub keeps new jobs waiting for up to 24 hours, and the runner
 - **Low and full are Windows process priority.** In low, the runner and everything a job starts (node, compilers, test databases) run *below normal*, so Windows gives your apps the CPU first. Jobs still run, just slower while you work.
 - **Away means no keyboard or mouse input.** A small hidden loop checks every 20 seconds and switches the whole job's priority.
 - **Stopping cleans up properly.** `stop` and `pause` end the job's whole process tree, including leftovers that outlive their parent (some test databases do).
+- **Nothing takes your screen.** The runner works in a hidden console. A small helper (`keep-console.cs`, built on your machine at start) keeps it hidden after a cancelled job too, where GitHub's runner [would open windows](https://github.com/actions/runner/issues/4822).
 - **Everything lives in this one folder:** GitHub's runner in `runner\`, your settings in `afk-ci.json`, the runner's log in `runner.log`.
 
 ## Private repos only

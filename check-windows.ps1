@@ -2,8 +2,9 @@
 # for GitHub's runner that does what a job does (starts pwsh, cmd and, if it is there, node), and lists every window
 # that shows up meanwhile, and every new tab in Windows Terminal (it can open a new console as a tab in a window you
 # already have, which takes the screen without any new window). Nothing is registered with GitHub. Takes about a minute; open no windows while it runs.
-#   pwsh -File check-windows.ps1
-param([string]$Temp = $env:TEMP)
+# Then it cancels a step the way GitHub's runner does (lets go of its console) and starts another, with keep-console on.
+#   pwsh -File check-windows.ps1 [-Control]     -Control: also cancels without keep-console, which must show a window or tab
+param([string]$Temp = $env:TEMP, [switch]$Control)
 $ErrorActionPreference = 'Stop'
 $box = Join-Path $Temp "afk-ci-windows-$PID"
 if ($box -match '\s') { throw "Pass -Temp a folder without spaces: $box" }
@@ -37,7 +38,7 @@ public static class AfkWindows {
 $failed = 0
 New-Item -ItemType Directory -Force (Join-Path $box 'runner') | Out-Null
 try {
-  Copy-Item (Join-Path $PSScriptRoot 'afk-ci.ps1') $box
+  Copy-Item (Join-Path $PSScriptRoot 'afk-ci.ps1'), (Join-Path $PSScriptRoot 'keep-console.cs') $box
   # the stand-in: its last line writes a file, so a run that never got there can't pass
   $node = if (Get-Command node -ErrorAction SilentlyContinue) { "node -e `"require('child_process').spawnSync('cmd',['/c','ver'])`"" } else { 'rem no node' }
   @('@echo off', 'powershell -NoProfile -Command "cmd /c ver; Start-Sleep 1"', $node, 'echo done > "%~dp0done.txt"') | Set-Content (Join-Path $box 'runner\run.cmd')
@@ -64,6 +65,26 @@ try {
   Test-Quiet 'logon' { (New-Object -ComObject Shell.Application).ShellExecute($link) }
   Start-Sleep 1
   Test-Quiet 'resume' { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $script start | Out-Null }
+
+  # the stand-in for the job's process: three cancels, each followed by a step 20 ms later (GitHub's runner does more in between)
+  @'
+param([string]$Dll, [string]$Done)
+Add-Type -Namespace K -Name N -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool FreeConsole();'
+if ($Dll) { Add-Type -Path $Dll; [StartupHook]::Keep() }
+$i = [Diagnostics.ProcessStartInfo]::new("$env:SystemRoot\System32\cmd.exe", '/c ping -n 2 127.0.0.1')
+$i.UseShellExecute = $false; $i.RedirectStandardOutput = $true
+Start-Sleep 2
+foreach ($n in 1..3) { [K.N]::FreeConsole() | Out-Null; [Threading.Thread]::Sleep(20); $p = [Diagnostics.Process]::Start($i); $p.StandardOutput.ReadToEnd() | Out-Null; $p.WaitForExit() }
+Set-Content $Done 'done'
+'@ | Set-Content (Join-Path $box 'cancel.ps1')
+  $cancel = { param($dll) Start-Process (Get-Process -Id $PID).Path -WindowStyle Hidden -Wait -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $box\cancel.ps1 -Done $done $(if ($dll) { "-Dll $dll" })" }
+  Test-Quiet 'cancel' { & $cancel (Join-Path $box 'keep-console.dll') }
+  if ($Control) {
+    $before = $failed
+    $out = Test-Quiet 'control' { & $cancel }
+    if ($failed -gt $before -and $out -match 'window\(s\)') { $failed = $before; 'ok   control: without keep-console the same cancel does show'; $out | Select-Object -Skip 1 }
+    else { 'FAIL control: nothing showed without keep-console, so the cancel check proves nothing here'; $failed++ }
+  }
 }
 finally {
   Start-Sleep 1
